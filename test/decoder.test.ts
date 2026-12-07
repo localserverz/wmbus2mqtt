@@ -1,11 +1,28 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Decoder, analyze, listDrivers } from '../src/decoder.js';
 import { parseHeader, toRtlWmbus } from '../src/telegram.js';
 import { TELEGRAMS } from './telegrams.js';
+
+describe('Decoder config files', () => {
+  it('writes meter files named by id and sanitizes wmbusmeters-reserved characters in name=', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wmbus2mqtt-'));
+    const decoder = new Decoder(join(dir, 'no-wmbusmeters'), dir);
+    decoder.start([
+      { name: 'Ground Floor/Kitchen: Water {1}', id: '02021253', driver: 'fhkvdataiii' },
+      { name: 'listen', id: '*', driver: 'auto' },
+    ]);
+    decoder.stop();
+
+    expect(readFileSync(join(dir, 'wmbusmeters.d', '02021253'), 'utf8')).toContain(
+      'name=Ground Floor/Kitchen_ Water _1_\nid=02021253\n',
+    );
+    expect(readFileSync(join(dir, 'wmbusmeters.d', 'listen'), 'utf8')).toContain('name=listen\nid=*\n');
+  });
+});
 
 // Needs the wmbusmeters binary; runs inside the Docker build.
 const binary = process.env.WMBUS2MQTT_WMBUSMETERS ?? 'wmbusmeters';

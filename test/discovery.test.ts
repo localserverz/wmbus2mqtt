@@ -74,4 +74,19 @@ describe('buildDiscovery', () => {
     expect(total).toMatchObject({ device_class: 'water', unit_of_measurement: 'm³', state_class: 'total_increasing' });
     expect(target).toMatchObject({ device_class: 'water', state_class: 'total' });
   });
+
+  it('keeps spaces and slashes in state_topic and device.name while normalizing object_id', () => {
+    const [msg] = buildDiscovery(
+      { id: '40112055', name: 'Ground Floor/Kitchen Water', driver: 'weh_07' },
+      { media: 'water', total_m3: 12.5 },
+      'WEH',
+      'wmbus2mqtt',
+      'homeassistant',
+    );
+    expect(msg.payload).toMatchObject({
+      object_id: 'ground_floor_kitchen_water_total_m3',
+      state_topic: 'wmbus2mqtt/Ground Floor/Kitchen Water',
+      device: { name: 'Ground Floor/Kitchen Water' },
+    });
+  });
 });

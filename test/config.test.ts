@@ -40,6 +40,27 @@ describe('loadConfig', () => {
     const path = tempConfig('meters:\n  - { id: "123", name: x, driver: auto }\n');
     expect(() => loadConfig(path, {})).toThrow(/id must be 8 digits/);
   });
+
+  it('validates meter names using friendly_name rules', () => {
+    const valid = tempConfig(
+      'meters:\n  - { id: "02021253", name: "  Kitchen Water  ", driver: auto }\n  - { id: "02021254", name: "ground_floor/kitchen/water 2", driver: auto }\n',
+    );
+    expect(loadConfig(valid, {}).meters.map((m) => m.name)).toEqual(['Kitchen Water', 'ground_floor/kitchen/water 2']);
+
+    for (const [bad, pattern] of [
+      ['""', /must not be empty/],
+      ['"   "', /must not be empty/],
+      ['"/kitchen"', /start or end with \//],
+      ['"kitchen/"', /start or end with \//],
+      ['"kitchen/+"', /MQTT wildcard/],
+      ['"kitchen#1"', /MQTT wildcard/],
+      ['"kitchen\\u0007"', /control characters/],
+      ['"kitchen\\u009f"', /control characters/],
+    ] as const) {
+      const p = tempConfig(`meters:\n  - { id: "02021253", name: ${bad}, driver: auto }\n`);
+      expect(() => loadConfig(p, {})).toThrow(pattern);
+    }
+  });
 });
 
 describe('saveMeters', () => {

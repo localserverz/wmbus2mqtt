@@ -99,8 +99,10 @@ export class Decoder extends EventEmitter {
       'loglevel=normal\ndevice=stdin:rtlwmbus\nformat=json\n',
     );
     for (const m of this.meters) {
-      const lines = [`name=${m.name}`, `id=${m.id}`, `driver=${m.driver}`, `key=${m.key ?? 'NOKEY'}`];
-      writeFileSync(join(meterDir, m.name), lines.join('\n') + '\n', { mode: 0o600 });
+      const file = m.id === '*' ? 'listen' : m.id;
+      const safeName = m.name.replace(/[:{}]/g, '_');
+      const lines = [`name=${safeName}`, `id=${m.id}`, `driver=${m.driver}`, `key=${m.key ?? 'NOKEY'}`];
+      writeFileSync(join(meterDir, file), lines.join('\n') + '\n', { mode: 0o600 });
     }
   }
 

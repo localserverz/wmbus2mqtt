@@ -2,9 +2,19 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import YAML from 'yaml';
 import { z } from 'zod';
 
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\ufdd0-\ufdef]/;
+
+const FriendlyName = z
+  .string()
+  .trim()
+  .min(1, 'name must not be empty')
+  .refine((s) => !s.startsWith('/') && !s.endsWith('/'), 'name must not start or end with /')
+  .refine((s) => !CONTROL_CHARS.test(s), 'name must not contain control characters')
+  .refine((s) => !s.includes('#') && !s.includes('+'), 'MQTT wildcard (+ and #) not allowed in name');
+
 export const MeterSchema = z.object({
   id: z.string().regex(/^\d{8}$/, 'id must be 8 digits'),
-  name: z.string().regex(/^[A-Za-z0-9_-]+$/, 'name may contain letters, digits, _ and -'),
+  name: FriendlyName,
   driver: z.string().min(1),
   key: z
     .string()

@@ -154,7 +154,9 @@ function Settings({ d, reload }: { d: Detail; reload: () => void }) {
     );
   const save = () =>
     run(async () => {
-      await api(`meters/${d.id}`, { method: 'PATCH', body: { name, driver, key: key || undefined, clearKey } });
+      const trimmed = name.trim();
+      await api(`meters/${d.id}`, { method: 'PATCH', body: { name: trimmed, driver, key: key || undefined, clearKey } });
+      setName(trimmed);
       setKey('');
       setClearKey(false);
       setSaved(true);
@@ -174,7 +176,7 @@ function Settings({ d, reload }: { d: Detail; reload: () => void }) {
       <fieldset class="fieldset">
         <legend class="fieldset-legend">Name (MQTT topic)</legend>
         <input class="input w-full" value={name} onInput={(e) => setName(e.currentTarget.value)} />
-        {name !== d.name && (
+        {name.trim() !== d.name && (
           <p class="label">The old topic and Home Assistant entities are deleted and created again under the new name.</p>
         )}
         <legend class="fieldset-legend">Driver</legend>
@@ -201,7 +203,7 @@ function Settings({ d, reload }: { d: Detail; reload: () => void }) {
         <button class="btn" onClick={test} disabled={busy}>
           Test
         </button>
-        <button class="btn btn-primary" onClick={save} disabled={busy || !name || !driver}>
+        <button class="btn btn-primary" onClick={save} disabled={busy || !name.trim() || !driver}>
           Save
         </button>
         <button class="btn btn-error btn-outline ml-auto" onClick={remove} disabled={busy}>

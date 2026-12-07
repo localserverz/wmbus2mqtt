@@ -67,7 +67,7 @@ export function AddMeterDialog({ meter, onClose }: { meter: Heard; onClose: () =
           <button class="btn" onClick={test} disabled={busy}>
             Test
           </button>
-          <button class="btn btn-primary" onClick={add} disabled={busy || !name || !driver}>
+          <button class="btn btn-primary" onClick={add} disabled={busy || !name.trim() || !driver}>
             Add
           </button>
           <button class="btn btn-ghost" onClick={onClose}>

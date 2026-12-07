@@ -30,6 +30,7 @@ export function buildDiscovery(
 ): DiscoveryMessage[] {
   const media = String(decoded.media ?? '');
   const nodeId = `wmbus2mqtt_${meter.id}`;
+  const objectIdPrefix = meter.name.replace(/[\s/]+/g, '_').toLowerCase();
   const device = {
     identifiers: [nodeId],
     name: meter.name,
@@ -45,7 +46,7 @@ export function buildDiscovery(
     const payload: Record<string, unknown> = {
       name: title(field),
       unique_id: `${nodeId}_${field}`,
-      object_id: `${meter.name}_${field}`,
+      object_id: `${objectIdPrefix}_${field}`,
       state_topic: `${baseTopic}/${meter.name}`,
       value_template: `{{ value_json.${field} }}`,
       availability_topic: `${baseTopic}/bridge/state`,
