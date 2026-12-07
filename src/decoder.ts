@@ -7,12 +7,14 @@ import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 const RESTART_MS = 2000;
+const MAX_PENDING = 100;
 
 export interface MeterFile {
   name: string;
   id: string;
   driver: string;
   key?: string;
+  heardTypes?: number[];
 }
 
 export type DecoderState = 'running' | 'stopped' | 'crashed';
@@ -28,6 +30,32 @@ export interface DecoderStatus {
 // The child gets TZ=UTC because wmbusmeters reads the rtlwmbus timestamp as local time.
 const childEnv = () => ({ ...process.env, TZ: 'UTC' });
 
+// Device type hex codes (e.g. ["80"]) declared in a builtin driver's detect{mvt=...}
+// block. Errors and timeouts are not cached so later calls can retry.
+export async function driverTypes(
+  binary: string,
+  driver: string,
+  cache?: Map<string, string[]>,
+): Promise<string[]> {
+  const cached = cache?.get(driver);
+  if (cached) return cached;
+  if (driver === 'auto' || driver === 'unknown') {
+    cache?.set(driver, []);
+    return [];
+  }
+  try {
+    const { stdout } = await execFileAsync(binary, [`--printdriver=${driver}`], { timeout: 5000 });
+    const detect = stdout.match(/detect\{([^}]*)\}/)?.[1] ?? '';
+    const types = [
+      ...new Set([...detect.matchAll(/mvt=[^,\s]+,[^,\s]+,([0-9a-fA-F]{2})/g)].map((m) => m[1].toLowerCase())),
+    ];
+    cache?.set(driver, types);
+    return types;
+  } catch {
+    return [];
+  }
+}
+
 // One long-running wmbusmeters process that reads rtlwmbus lines on stdin and
 // prints one JSON object per decoded telegram. Emits 'telegram' (object),
 // 'state' (DecoderState) and 'log' (string).
@@ -41,7 +69,10 @@ export class Decoder extends EventEmitter {
   };
   private child: ChildProcessWithoutNullStreams | null = null;
   private meters: MeterFile[] = [];
+  private readonly typeCache = new Map<string, string[]>();
+  private pending: string[] = [];
   private stopping = false;
+  private launching = false;
   private restartPending = false;
 
   constructor(
@@ -54,18 +85,22 @@ export class Decoder extends EventEmitter {
   start(meters: MeterFile[]): void {
     this.meters = meters;
     this.stopping = false;
-    this.writeConfig();
-    this.spawn();
+    void this.launch();
   }
 
   // Applies a new meter list by restarting the process.
   restart(meters: MeterFile[]): void {
     this.meters = meters;
+    if (this.launching) {
+      this.stopping = false;
+      return; // launch() sees the updated this.meters and re-runs before spawning
+    }
     if (this.restartPending) return; // the pending restart picks up this.meters
     if (!this.child) return this.start(meters);
     this.restartPending = true;
     this.stopping = true;
     this.child.once('close', () => {
+      if (!this.restartPending) return;
       this.restartPending = false;
       this.start(this.meters);
     });
@@ -74,6 +109,8 @@ export class Decoder extends EventEmitter {
 
   stop(): void {
     this.stopping = true;
+    this.restartPending = false;
+    this.pending.length = 0;
     this.kill();
   }
 
@@ -84,13 +121,50 @@ export class Decoder extends EventEmitter {
   }
 
   write(line: string): void {
+    if (this.launching || this.restartPending) {
+      if (this.pending.length < MAX_PENDING) this.pending.push(line);
+      return;
+    }
+    if (!this.child || this.stopping) return;
+    this.sendToChild(line);
+  }
+
+  private sendToChild(line: string): void {
     if (!this.child) return;
     this.child.stdin.write(line);
     this.status.written++;
     this.status.lastWriteAt = new Date().toISOString();
   }
 
-  private writeConfig(): void {
+  private async launch(): Promise<void> {
+    if (this.launching) return;
+    this.launching = true;
+    try {
+      while (true) {
+        const meters = this.meters;
+        const typesByDriver = new Map<string, string[]>();
+        const multiTypeDrivers = [
+          ...new Set(meters.filter((m) => m.id !== '*' && new Set(m.heardTypes).size > 1).map((m) => m.driver)),
+        ];
+        if (multiTypeDrivers.length > 0) {
+          await Promise.all(
+            multiTypeDrivers.map(async (d) => {
+              typesByDriver.set(d, await driverTypes(this.binary, d, this.typeCache));
+            }),
+          );
+        }
+        if (this.stopping) return;
+        if (this.meters !== meters) continue;
+        this.writeConfig(meters, typesByDriver);
+        break;
+      }
+    } finally {
+      this.launching = false;
+    }
+    this.spawn();
+  }
+
+  private writeConfig(meters: MeterFile[], typesByDriver: Map<string, string[]>): void {
     const meterDir = join(this.dir, 'wmbusmeters.d');
     rmSync(meterDir, { recursive: true, force: true });
     mkdirSync(meterDir, { recursive: true });
@@ -98,10 +172,27 @@ export class Decoder extends EventEmitter {
       join(this.dir, 'wmbusmeters.conf'),
       'loglevel=normal\ndevice=stdin:rtlwmbus\nformat=json\n',
     );
-    for (const m of this.meters) {
+    for (const m of meters) {
       const file = m.id === '*' ? 'listen' : m.id;
       const safeName = m.name.replace(/[:{}]/g, '_');
-      const lines = [`name=${safeName}`, `id=${m.id}`, `driver=${m.driver}`, `key=${m.key ?? 'NOKEY'}`];
+      const seen = [...new Set((m.heardTypes ?? []).map((t) => t.toString(16).padStart(2, '0')))];
+      const types = typesByDriver.get(m.driver) ?? [];
+      // Only narrow by T= when the meter is known to send multiple device types
+      // under one ID and the driver's detect{} block covers a subset of them.
+      const narrow =
+        m.id !== '*' &&
+        seen.length > 1 &&
+        types.length > 0 &&
+        seen.some((t) => types.includes(t)) &&
+        seen.some((t) => !types.includes(t));
+      const id = narrow ? types.map((t) => `${m.id}.T=${t}`).join(',') : m.id;
+      const lines = [
+        `name=${safeName}`,
+        `id=${id}`,
+        `driver=${m.driver}`,
+        `key=${m.key ?? 'NOKEY'}`,
+        'identitymode=full',
+      ];
       writeFileSync(join(meterDir, file), lines.join('\n') + '\n', { mode: 0o600 });
     }
   }
@@ -114,6 +205,7 @@ export class Decoder extends EventEmitter {
       if (!line.startsWith('{')) return this.emit('log', line);
       try {
         const telegram = JSON.parse(line);
+        if (typeof telegram.id === 'string') telegram.id = telegram.id.split('.')[0];
         this.status.decoded++;
         this.status.lastDecodeAt = new Date().toISOString();
         this.emit('telegram', telegram);
@@ -122,14 +214,19 @@ export class Decoder extends EventEmitter {
       }
     });
     createInterface({ input: child.stderr }).on('line', (line) => this.emit('log', line));
-    child.on('spawn', () => this.setState('running'));
+    child.on('spawn', () => {
+      this.setState('running');
+      if (this.child === child) {
+        for (const line of this.pending.splice(0)) this.sendToChild(line);
+      }
+    });
     child.on('error', (err) => this.emit('log', `wmbusmeters: ${err.message}`));
     child.on('close', () => {
       if (this.child === child) this.child = null;
       if (this.stopping) return this.setState('stopped');
       this.setState('crashed');
       setTimeout(() => {
-        if (!this.stopping && !this.child) this.spawn();
+        if (!this.stopping && !this.child && !this.launching) void this.launch();
       }, RESTART_MS);
     });
   }

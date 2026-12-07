@@ -32,6 +32,7 @@ interface Entry {
   meter: HeardMeter;
   frames: FrameRecord[]; // newest first
   times: { t: number; mode: Frame['mode'] }[]; // receive times in the last hour
+  types: Set<number>; // device types heard for this ID
 }
 
 function median(values: number[]): number | null {
@@ -57,13 +58,21 @@ export class HeardMeters extends EventEmitter {
     return this.meters.get(id)?.frames ?? [];
   }
 
+  types(id: string): number[] {
+    return [...(this.meters.get(id)?.types ?? [])];
+  }
+
   onFrame(frame: Frame, header: Header, now: Date): void {
     const seen = now.toISOString();
     const t = now.getTime();
     this.expire(t);
     const prev = this.meters.get(header.id);
+    // Keep encryption status sticky as false once an open telegram is heard:
+    // dual-mode Techem meters alternate encrypted C1 and unencrypted T1 frames.
+    const encrypted = prev?.meter.encrypted === false ? false : header.encrypted;
     const meter: HeardMeter = {
       ...header,
+      encrypted,
       mode: frame.mode,
       rssi: frame.rssi,
       count: (prev?.meter.count ?? 0) + 1,
@@ -77,10 +86,13 @@ export class HeardMeters extends EventEmitter {
       decoded: prev?.meter.decoded ?? null,
     };
     const record = { ts: seen, mode: frame.mode, rssi: frame.rssi, hex: frame.hex };
+    const types = new Set(prev?.types);
+    types.add(header.type);
     const entry: Entry = {
       meter,
       frames: [record, ...(prev?.frames ?? [])].slice(0, HISTORY),
       times: [...(prev?.times ?? []), { t, mode: frame.mode }],
+      types,
     };
     this.meters.set(header.id, entry);
     this.emit('update', this.refresh(entry, t));
@@ -92,6 +104,7 @@ export class HeardMeters extends EventEmitter {
     const { meter } = entry;
     meter.driver = typeof decoded.driver === 'string' ? decoded.driver : meter.driver;
     meter.decoded = decoded;
+    meter.encrypted = false;
     this.emit('update', this.refresh(entry, Date.now()));
   }
 

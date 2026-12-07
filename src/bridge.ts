@@ -16,6 +16,7 @@ import {
   Decoder,
   type MeterFile,
   analyze,
+  driverTypes,
   listDrivers,
   wmbusmetersVersion,
 } from './decoder.js';
@@ -52,6 +53,7 @@ export class Bridge extends EventEmitter {
   private readonly discovered = new Map<string, Set<string>>();
   private readonly overrides = envOverrides();
   private drivers: string[] | null = null;
+  private readonly driverTypeCache = new Map<string, string[]>();
   private wmbusmeters: string | null = null;
   private frameTimes: number[] = [];
   private timer: NodeJS.Timeout | null = null;
@@ -99,7 +101,7 @@ export class Bridge extends EventEmitter {
       (err) => log.warn(`wmbusmeters --version: ${err.message}`),
     );
     this.mqtt.connect();
-    this.main.start(this.config.meters);
+    this.main.start(this.meterFiles());
     this.listen.start([LISTEN_METER]);
     this.adapter.start();
   }
@@ -185,7 +187,25 @@ export class Bridge extends EventEmitter {
     if (!heard) throw new Error(`meter ${id} has not been heard yet`);
     // A configured meter's stored key is used when none is given.
     key ??= this.config.meters.find((m) => m.id === id)?.key;
-    return analyze(this.binary, heard.lastHex, driver, key);
+    const frames = this.heard.frames(id);
+    let hex = heard.lastHex;
+    const types = driver ? await driverTypes(this.binary, driver, this.driverTypeCache) : [];
+    if (types.length) {
+      const match = frames.find((f) => {
+        const h = parseHeader(f.hex);
+        return h !== null && types.includes(h.type.toString(16).padStart(2, '0'));
+      });
+      if (match) hex = match.hex;
+    } else if (key) {
+      const encrypted = frames.find((f) => parseHeader(f.hex)?.encrypted === true);
+      if (encrypted) hex = encrypted.hex;
+    } else {
+      // Dual-mode meters send both encrypted and non-encrypted telegrams;
+      // avoid encrypted frames when auto-detecting without a key.
+      const nonEncrypted = frames.find((f) => parseHeader(f.hex)?.encrypted !== true);
+      if (nonEncrypted) hex = nonEncrypted.hex;
+    }
+    return analyze(this.binary, hex, driver, key);
   }
 
   async listDrivers(): Promise<string[]> {
@@ -276,9 +296,13 @@ export class Bridge extends EventEmitter {
     );
   }
 
+  private meterFiles(): MeterFile[] {
+    return this.config.meters.map((m) => ({ ...m, heardTypes: this.heard.types(m.id) }));
+  }
+
   private metersChanged(): void {
     saveMeters(this.configPath, this.config.meters);
-    this.main.restart(this.config.meters);
+    this.main.restart(this.meterFiles());
     this.statusChanged();
   }
 
@@ -287,8 +311,14 @@ export class Bridge extends EventEmitter {
     if (!header) return;
     const now = new Date();
     this.frameTimes.push(now.getTime());
+    const prevTypes = this.heard.types(header.id).length;
     this.heard.onFrame(frame, header, now);
     const configured = this.config.meters.some((m) => m.id === header.id);
+    // Restart main when a configured meter is observed sending multiple device
+    // types so its meter file can narrow id= to its driver's T= list.
+    if (configured && prevTypes >= 1 && this.heard.types(header.id).length > prevTypes) {
+      this.main.restart(this.meterFiles());
+    }
     (configured ? this.main : this.listen).write(toRtlWmbus(frame, header.id, now));
   }
 

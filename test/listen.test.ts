@@ -50,4 +50,24 @@ describe('HeardMeters', () => {
     heard.onFrame(smoke, parseHeader(smoke.hex)!, at(25 * 60));
     expect(heard.list(at(25 * 60).getTime()).map((m) => m.id)).toEqual([parseHeader(smoke.hex)!.id]);
   });
+
+  it('keeps encrypted=false and tracks device types when a dual-mode meter sends C1 and T1 frames', () => {
+    const heard = new HeardMeters();
+    const c1Hex = TELEGRAMS.hcaEncrypted.replace('24260102', '53120202');
+    const c1: Frame = { mode: 'C1', format: 'A', rssi: -80, hex: c1Hex };
+    const t1: Frame = { mode: 'T1', format: 'A', rssi: -80, hex: TELEGRAMS.hcaPlain };
+
+    heard.onFrame(c1, parseHeader(c1.hex)!, at(0));
+    expect(heard.get('02021253')!.encrypted).toBe(true);
+    expect(heard.types('02021253')).toEqual([0x08]);
+
+    heard.onFrame(t1, parseHeader(t1.hex)!, at(1));
+    heard.onDecoded({ id: '02021253', driver: 'fhkvdataiii', current_hca: 486 });
+    expect(heard.get('02021253')!.encrypted).toBe(false);
+    expect(heard.types('02021253')).toEqual([0x08, 0x80]);
+
+    // Subsequent encrypted C1 telegram must not flip the meter back to encrypted.
+    heard.onFrame(c1, parseHeader(c1.hex)!, at(2));
+    expect(heard.get('02021253')!).toMatchObject({ encrypted: false, driver: 'fhkvdataiii' });
+  });
 });
