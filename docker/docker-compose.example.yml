@@ -1,0 +1,33 @@
+# wmbus2mqtt service, in the same style as a zigbee2mqtt service.
+# Settings live in /app/data/configuration.yaml (created on first start) and can
+# be overridden with WMBUS2MQTT_<SECTION>_<KEY> variables.
+services:
+  wmbus2mqtt:
+    container_name: wmbus2mqtt
+    image: ghcr.io/localserverz/wmbus2mqtt:latest
+    # user: "1000:1000"
+    group_add:
+      - dialout
+    volumes:
+      - wmbus2mqtt_data:/app/data
+    environment:
+      - TZ=UTC
+      - WMBUS2MQTT_MQTT_SERVER=mqtt://mosquitto:1883
+      # - WMBUS2MQTT_MQTT_USER=wmbus2mqtt
+      # - WMBUS2MQTT_MQTT_PASSWORD=secret
+      # - WMBUS2MQTT_FRONTEND_AUTH_TOKEN=secret
+    ports:
+      - 8080:8080
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/ > /dev/null || exit 1"]
+      timeout: 10s
+      interval: 1m
+      retries: 2
+      start_period: 20s
+    devices:
+      # ls -l /dev/serial/by-id/ on the server shows the receiver's path.
+      - /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_XX:XX:XX:XX:XX:XX-if00:/dev/ttyACM0
+    restart: unless-stopped
+
+volumes:
+  wmbus2mqtt_data:

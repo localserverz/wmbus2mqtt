@@ -1,0 +1,10 @@
+This image contains the unmodified wmbusmeters binary, copied from the
+official image wmbusmeters/wmbusmeters:release-3.1.1.
+
+wmbusmeters is licensed under the GNU General Public License v3 or later
+(see LICENSE in this directory). Its complete source code for this version
+is available at:
+
+  https://github.com/wmbusmeters/wmbusmeters/tree/3.1.1
+
+wmbus2mqtt runs wmbusmeters as a separate process and does not link to it.
