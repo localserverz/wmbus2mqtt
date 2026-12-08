@@ -205,10 +205,16 @@ export class Decoder extends EventEmitter {
       if (!line.startsWith('{')) return this.emit('log', line);
       try {
         const telegram = JSON.parse(line);
-        if (typeof telegram.id === 'string') telegram.id = telegram.id.split('.')[0];
+        // identitymode=full ids look like "02021253.M=TCH.V=94.T=80".
+        let type: number | undefined;
+        if (typeof telegram.id === 'string') {
+          const t = telegram.id.match(/\.T=([0-9a-fA-F]{2})/)?.[1];
+          if (t) type = parseInt(t, 16);
+          telegram.id = telegram.id.split('.')[0];
+        }
         this.status.decoded++;
         this.status.lastDecodeAt = new Date().toISOString();
-        this.emit('telegram', telegram);
+        this.emit('telegram', telegram, type);
       } catch {
         this.emit('log', line);
       }

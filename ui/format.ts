@@ -1,5 +1,5 @@
 import { unitFor } from '../src/units.js';
-import type { Decoded } from './api.js';
+import type { Decoded, Variant } from './api.js';
 
 // wmbusmeters fields that describe the telegram, not the reading.
 const META = new Set(['_', 'media', 'meter', 'driver', 'name', 'id', 'device', 'timestamp', 'rssi_dbm']);
@@ -35,6 +35,15 @@ export function ago(iso: string | null | undefined, now: number): string {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
+}
+
+// "T1 · C1": every radio mode a meter's variants were heard on.
+export function modes(variants: Variant[]): string {
+  return [...new Set(variants.flatMap((v) => v.modes))].sort().join(' · ');
+}
+
+export function payload(encrypted: boolean | null): string {
+  return encrypted === null ? 'unknown' : encrypted ? 'encrypted' : 'open';
 }
 
 export function interval(s: number | null): string {

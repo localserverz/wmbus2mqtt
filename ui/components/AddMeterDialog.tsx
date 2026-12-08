@@ -1,7 +1,7 @@
 import { useLocation } from 'preact-iso';
 import { useEffect, useState } from 'preact/hooks';
 import { type Analysis, type Heard, api, reloadMeters } from '../api.js';
-import { readings } from '../format.js';
+import { payload, readings } from '../format.js';
 import { AnalysisResult, DriverInput, useBusy } from './forms.js';
 
 export function AddMeterDialog({ meter, onClose }: { meter: Heard; onClose: () => void }) {
@@ -11,6 +11,9 @@ export function AddMeterDialog({ meter, onClose }: { meter: Heard; onClose: () =
   const [key, setKey] = useState('');
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const { busy, error, run } = useBusy();
+  // Dual-mode meters: an open stream plus an encrypted one under the same ID.
+  const encryptedModes = [...new Set(meter.variants.filter((v) => v.encrypted).flatMap((v) => v.modes))];
+  const dual = encryptedModes.length > 0 && meter.variants.some((v) => v.encrypted === false);
 
   // Ask wmbusmeters for a driver when the listen decoder had none (encrypted meters).
   useEffect(() => {
@@ -57,10 +60,24 @@ export function AddMeterDialog({ meter, onClose }: { meter: Heard; onClose: () =
           <legend class="fieldset-legend">Driver</legend>
           <DriverInput value={driver} onInput={setDriver} />
           <legend class="fieldset-legend">
-            AES key {meter.encrypted === false ? '(not needed)' : '(32 hex characters)'}
+            AES key{' '}
+            {dual
+              ? `(optional: only for the encrypted ${encryptedModes.join('/')} telegrams)`
+              : meter.encrypted === false
+                ? '(not needed)'
+                : '(32 hex characters)'}
           </legend>
           <input class="input w-full font-mono" value={key} onInput={(e) => setKey(e.currentTarget.value.trim())} />
         </fieldset>
+        {dual && (
+          <p class="text-sm opacity-70 mt-1">
+            This meter sends{' '}
+            {meter.variants
+              .map((v) => `${v.modes.join('/')} ${payload(v.encrypted)}${v.driver ? ` (${v.driver})` : ''}`)
+              .join(' and ')}{' '}
+            telegrams. The driver decides which ones are decoded.
+          </p>
+        )}
         {analysis && <AnalysisResult analysis={analysis} />}
         {error && <div class="alert alert-error mt-3">{error}</div>}
         <div class="modal-action">

@@ -2,7 +2,7 @@ import { useLocation, useRoute } from 'preact-iso';
 import { useEffect, useState } from 'preact/hooks';
 import { type Analysis, type MeterDetail as Detail, api, reloadMeters, useLive, useNow } from '../api.js';
 import { AnalysisResult, DriverInput, useBusy } from '../components/forms.js';
-import { ago, interval, readings } from '../format.js';
+import { ago, interval, modes, payload, readings } from '../format.js';
 
 const TABS = ['About', 'State', 'Telegrams', 'Settings'] as const;
 type Tab = (typeof TABS)[number];
@@ -33,7 +33,26 @@ function About({ d, now }: { d: Detail; now: number }) {
             <Field label="Type">
               {h.typeName} (version {h.version})
             </Field>
-            <Field label="Mode">{h.mode}</Field>
+            <Field label="Mode">
+              {h.variants.length < 2 ? (
+                modes(h.variants)
+              ) : (
+                <ul>
+                  {h.variants.map((v) => (
+                    <li key={v.type}>
+                      {[
+                        v.modes.join('/'),
+                        `${v.typeName} (0x${v.type.toString(16).padStart(2, '0')})`,
+                        payload(v.encrypted),
+                        v.driver,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Field>
             <Field label="RSSI">{h.rssi} dBm</Field>
             <Field label="Telegrams">
               {h.count} since start, {h.count15m} in 15 min, {h.count60m} in 60 min

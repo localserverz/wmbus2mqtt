@@ -62,12 +62,22 @@ describe('HeardMeters', () => {
     expect(heard.types('02021253')).toEqual([0x08]);
 
     heard.onFrame(t1, parseHeader(t1.hex)!, at(1));
-    heard.onDecoded({ id: '02021253', driver: 'fhkvdataiii', current_hca: 486 });
+    expect(heard.get('02021253')!.variants).toEqual([
+      { type: 0x08, typeName: 'Heat cost allocator', modes: ['C1'], encrypted: true, driver: null },
+      { type: 0x80, typeName: '0x80', modes: ['T1'], encrypted: null, driver: null },
+    ]);
+    heard.onDecoded({ id: '02021253', driver: 'fhkvdataiii', current_hca: 486 }, 0x80);
     expect(heard.get('02021253')!.encrypted).toBe(false);
     expect(heard.types('02021253')).toEqual([0x08, 0x80]);
 
     // Subsequent encrypted C1 telegram must not flip the meter back to encrypted.
     heard.onFrame(c1, parseHeader(c1.hex)!, at(2));
     expect(heard.get('02021253')!).toMatchObject({ encrypted: false, driver: 'fhkvdataiii' });
+    // Each variant keeps its own payload status; the decoded T1 stream stays open.
+    heard.onFrame(t1, parseHeader(t1.hex)!, at(3));
+    expect(heard.get('02021253')!.variants).toEqual([
+      { type: 0x08, typeName: 'Heat cost allocator', modes: ['C1'], encrypted: true, driver: null },
+      { type: 0x80, typeName: '0x80', modes: ['T1'], encrypted: false, driver: 'fhkvdataiii' },
+    ]);
   });
 });

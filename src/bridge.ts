@@ -83,8 +83,8 @@ export class Bridge extends EventEmitter {
       log.info('Home Assistant online, announcing meters again');
       this.discovered.clear();
     });
-    this.main.on('telegram', (t) => this.onReading(t));
-    this.listen.on('telegram', (t) => this.heard.onDecoded(t));
+    this.main.on('telegram', (t, type) => this.onReading(t, type));
+    this.listen.on('telegram', (t, type) => this.heard.onDecoded(t, type));
     for (const [name, decoder] of [['main', this.main], ['listen', this.listen]] as const) {
       decoder.on('state', (state) => {
         log.info(`decoder ${name}: ${state}`);
@@ -322,13 +322,13 @@ export class Bridge extends EventEmitter {
     (configured ? this.main : this.listen).write(toRtlWmbus(frame, header.id, now));
   }
 
-  private onReading(telegram: Record<string, unknown>): void {
+  private onReading(telegram: Record<string, unknown>, type?: number): void {
     const meter = this.config.meters.find((m) => m.id === telegram.id);
     if (!meter) return;
     const { _, device, name, ...reading } = telegram;
     if (this.config.homeassistant.enabled) this.publishDiscovery(meter, reading);
     this.mqtt.publish(`${this.config.mqtt.base_topic}/${meter.name}`, reading, true);
-    this.heard.onDecoded(telegram);
+    this.heard.onDecoded(telegram, type);
   }
 
   // Publishes discovery for fields not announced yet.

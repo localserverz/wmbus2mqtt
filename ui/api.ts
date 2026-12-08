@@ -37,6 +37,15 @@ export interface Status {
 
 export type Decoded = Record<string, unknown>;
 
+// One telegram stream of a meter, by device type.
+export interface Variant {
+  type: number;
+  typeName: string;
+  modes: ('T1' | 'C1')[];
+  encrypted: boolean | null;
+  driver: string | null;
+}
+
 export interface Heard {
   id: string;
   manufacturer: string;
@@ -46,6 +55,7 @@ export interface Heard {
   ci: number;
   encrypted: boolean | null;
   mode: 'T1' | 'C1';
+  variants: Variant[];
   rssi: number;
   count: number;
   count15m: number;

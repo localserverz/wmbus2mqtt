@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { type Heard, useLive, useNow } from '../api.js';
 import { AddMeterDialog } from '../components/AddMeterDialog.js';
-import { type Reading, ago, interval, primary, readings, showReading } from '../format.js';
+import { type Reading, ago, interval, modes, payload, primary, readings, showReading } from '../format.js';
 
 type SortKey = 'id' | 'manufacturer' | 'typeName' | 'rssi' | 'count60m' | 'lastSeen';
 
@@ -31,12 +31,25 @@ function match(m: Heard, target: number, tolerance: number): Reading | null {
   );
 }
 
-function PayloadBadge({ encrypted }: { encrypted: boolean | null }) {
-  if (encrypted === null) return <span class="badge badge-ghost badge-sm">unknown</span>;
+function PayloadBadge({ encrypted, label }: { encrypted: boolean | null; label?: string }) {
+  const text = label ? `${label} ${payload(encrypted)}` : payload(encrypted);
+  if (encrypted === null) return <span class="badge badge-ghost badge-sm">{text}</span>;
   return encrypted ? (
-    <span class="badge badge-warning badge-soft badge-sm">encrypted</span>
+    <span class="badge badge-warning badge-soft badge-sm">{text}</span>
   ) : (
-    <span class="badge badge-success badge-soft badge-sm">open</span>
+    <span class="badge badge-success badge-soft badge-sm">{text}</span>
+  );
+}
+
+// One badge per variant; labelled with its modes when a meter has several.
+function Payload({ m }: { m: Heard }) {
+  if (m.variants.length < 2) return <PayloadBadge encrypted={m.encrypted} />;
+  return (
+    <div class="flex flex-wrap gap-1">
+      {m.variants.map((v) => (
+        <PayloadBadge key={v.type} encrypted={v.encrypted} label={v.modes.join('/')} />
+      ))}
+    </div>
   );
 }
 
@@ -138,9 +151,9 @@ export function Listen() {
                 </td>
                 <td>{m.manufacturer}</td>
                 <td>{m.typeName}</td>
-                <td>{m.mode}</td>
+                <td class="whitespace-nowrap">{modes(m.variants)}</td>
                 <td>
-                  <PayloadBadge encrypted={m.encrypted} />
+                  <Payload m={m} />
                 </td>
                 <td>{m.driver ?? ''}</td>
                 <td class="tabular-nums" title={hit?.field ?? primary(m.decoded)?.field}>

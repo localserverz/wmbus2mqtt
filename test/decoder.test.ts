@@ -94,7 +94,13 @@ describe.skipIf(!available)('wmbusmeters integration', () => {
 
   it('decodes open T1 telegrams in listen mode even when an encrypted C1 telegram arrives first', async () => {
     const decoder = new Decoder(binary, mkdtempSync(join(tmpdir(), 'wmbus2mqtt-')));
-    const telegram = new Promise<Record<string, unknown>>((resolve) => decoder.once('telegram', resolve));
+    let type: number | undefined;
+    const telegram = new Promise<Record<string, unknown>>((resolve) =>
+      decoder.once('telegram', (t, ty) => {
+        type = ty;
+        resolve(t);
+      }),
+    );
     decoder.start([{ name: 'listen', id: '*', driver: 'auto' }]);
     await new Promise((resolve) => decoder.once('state', resolve));
     const c1Hex = TELEGRAMS.hcaEncrypted.replace('24260102', '53120202');
@@ -110,6 +116,7 @@ describe.skipIf(!available)('wmbusmeters integration', () => {
       current_hca: 486,
       temp_room_c: 24.37,
     });
+    expect(type).toBe(0x80);
   });
 
   it('narrows id= by T= only when a meter sends multiple device types and the driver covers a subset', async () => {
